@@ -1,0 +1,50 @@
+{
+  "id": "moviep-yxhel",
+  "name": "Movie+",
+  "version": "0.0.1",
+  "apiVersion": 28,
+  "entry": "plugin.js",
+  "icon": "icon.png",
+  "description": "Plugin a la aplicacion Movie Plus. Estado del plugin en pruebas, activo solo unos dias",
+  "author": "YxhelZvl",
+  "homepage": "https://github.com/yxhelzvl/Movie+",
+  "hosts": [
+    "pharmacy-salon-toll-store.trycloudflare.com"
+  ],
+  "streamHosts": "any",
+  "capabilities": [
+    "search",
+    "home",
+    "browse",
+    "episodes",
+    "resolve",
+    "download",
+    "screen"
+  ],
+  "settings": [],
+  "categories": [
+    "movies",
+    "series"
+  ],
+  "debug": true,
+  "section": {
+    "label": "Movp"
+  },
+  "color": "#99050B",
+  "theme": {
+    "accent": "#FF8A80",
+    "onAccent": "#0E0E0E",
+    "background": "#0E0E0E",
+    "surface": "#181818",
+    "highlight": "#FF8A80"
+  },
+  "screen": {
+    "label": "Movp",
+    "icon": "movie",
+    "menuOpens": "screen",
+    "opensFrom": [
+      "menu",
+      "settings"
+    ]
+  }
+}
