@@ -1,7 +1,7 @@
 {
   "id": "moviep-yxhel",
   "name": "Movie+",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "apiVersion": 28,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -30,7 +30,7 @@
   "section": {
     "label": "Movp"
   },
-  "color": "#99050B",
+  "color": "#BA8F8F",
   "theme": {
     "accent": "#FF8A80",
     "onAccent": "#0E0E0E",
