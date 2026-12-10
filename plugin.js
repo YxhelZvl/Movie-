@@ -16,6 +16,7 @@ function enc(s) { return encodeURIComponent(String(s)); }
 
 // `externalResolve` → app puente `Abrir con`. Un prefijo en `ref` elige este modo por título.
 const OPEN_WITH_PREFIX = "open-with-player:";
+const OPEN_WITH_URL_PREFIX = "open-with-url-player:";
 const OPEN_WITH_PROTOCOL = "open-with";
 const OPEN_WITH_RESOLVER = "com.yxhelzvl.kinoopenwithbridge";
 
@@ -98,6 +99,23 @@ export async function episodes(ref) {
 
 export async function resolve(ref, options) {
   const rawRef = typeof ref === "string" ? ref : "";
+
+  // Calidad ya elegida en el menú: `ref` contiene una URL real; no se vuelve a resolver en el servidor.
+  if (rawRef.indexOf(OPEN_WITH_URL_PREFIX) === 0) {
+    const realUrl = rawRef.slice(OPEN_WITH_URL_PREFIX.length);
+    if (!realUrl) {
+      await kino.sleep(0); // no lanzar antes del primer `await`
+      throw kino.error("unavailable", "open_with_no_url", { userMessage: "Este contenido no tiene una dirección para abrir." });
+    }
+    return {
+      external: {
+        protocol: OPEN_WITH_PROTOCOL,
+        ref: realUrl,
+        resolver: OPEN_WITH_RESOLVER
+      }
+    };
+  }
+
   const wantsOpenWith = rawRef.indexOf(OPEN_WITH_PREFIX) === 0;
   const sourceRef = wantsOpenWith ? rawRef.slice(OPEN_WITH_PREFIX.length) : ref;
 
@@ -363,14 +381,14 @@ function railStrip(r, i) {
     children: [{
       type: "Row",
       gap: 8,
-      children: items.map((it, j) => ({ type: "titleCard", key: "c-" + key + "-" + j, item: it, size: "medium" }))
+      children: items.map((it, j) => titleCardWithOpenWith(it, "c-" + key + "-" + j, "medium"))
     }]
   };
 }
 
-function openWithTarget(it) {
+function openWithRequest(it) {
   return {
-    ref: OPEN_WITH_PREFIX + (it.ref || ""),
+    ref: it.ref || "",
     kind: it.kind,
     id: it.id,
     title: it.title,
@@ -385,8 +403,15 @@ function openWithButton(it, key) {
     icon: "open_in_new",
     labelText: "Abrir con…",
     labelTextEn: "Open with…",
-    onPressed: { go: { play: openWithTarget(it) } }
+    hidden: !it || it.kind === "series",
+    onPressed: { event: "open_with_choose_quality", arg: JSON.stringify(openWithRequest(it)) }
   };
+}
+
+function titleCardWithOpenWith(it, key, size) {
+  const children = [{ type: "titleCard", key: key + "-card", item: it, size: size || "medium" }];
+  if (it && it.kind !== "series") children.push(openWithButton(it, key + "-open-with"));
+  return { type: "Column", key: key + "-with-open", children: children };
 }
 
 function inicioBody(rows) {
@@ -416,7 +441,7 @@ function categoryBody(row) {
         columns: { compact: 3, medium: 4, expanded: 6 },
         gap: 8,
         padding: 8,
-        items: items.map((it, i) => ({ type: "titleCard", key: "g-" + i + "-" + it.id, item: it, size: "small" })),
+        items: items.map((it, i) => titleCardWithOpenWith(it, "g-" + i + "-" + it.id, "small")),
         empty: { type: "emptyState", icon: "movie", title: "Aún no hay títulos", titleEn: "No titles yet", text: "Esta sección no tiene contenido por ahora.", textEn: "This section has nothing for now." }
       }
     ]
@@ -494,11 +519,93 @@ async function loadTab(tab) {
   return { tab: "inicio", ready: true, error: false, searching: false, category: null, rows: Array.isArray(rows) ? rows : [] };
 }
 
+function openWithPlayTarget(req, refValue) {
+  return {
+    go: {
+      play: {
+        ref: refValue,
+        kind: req.kind,
+        id: req.id,
+        title: req.title,
+        adult: req.adult === true
+      }
+    }
+  };
+}
+
+function openWithMenuLabel(label, fallback) {
+  const text = String(label || fallback || "").trim();
+  return text.slice(0, 40) || String(fallback || "Calidad").slice(0, 40);
+}
+
+async function openWithQualityMenu(rawArg) {
+  let req = {};
+  try {
+    req = typeof rawArg === "string" ? JSON.parse(rawArg) : (rawArg || {});
+  } catch (_) {
+    req = {};
+  }
+
+  const originalRef = String(req.ref || "");
+  if (!originalRef) return { toast: { text: "No se pudo leer este título.", role: "error" } };
+
+  const stream = await api("/kino/resolve", { ref: originalRef, options: null });
+  if (!stream || typeof stream !== "object") return { toast: { text: "No se pudo cargar este contenido.", role: "error" } };
+  if (stream.drm || stream.signing || stream.external || stream.embed || stream.clockLive) {
+    return { toast: { text: "Este contenido no se puede abrir con otro reproductor.", role: "error" } };
+  }
+
+  const items = [];
+
+  if (typeof stream.url === "string" && stream.url) {
+    items.push({
+      label: openWithMenuLabel(stream.label, req.title || "Calidad original"),
+      labelEn: openWithMenuLabel(stream.label, req.title || "Original quality"),
+      onTap: openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + stream.url)
+    });
+  }
+
+  const alternatives = Array.isArray(stream.alternatives) ? stream.alternatives : [];
+  for (let i = 0; i < alternatives.length && items.length < 8; i++) {
+    const alt = alternatives[i];
+    if (!alt || typeof alt !== "object") continue;
+
+    const fallback = "Calidad " + (i + 1);
+    if (typeof alt.url === "string" && alt.url) {
+      items.push({
+        label: openWithMenuLabel(alt.label, fallback),
+        labelEn: openWithMenuLabel(alt.label, fallback),
+        onTap: openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + alt.url)
+      });
+    } else if (typeof alt.ref === "string" && alt.ref) {
+      items.push({
+        label: openWithMenuLabel(alt.label, fallback),
+        labelEn: openWithMenuLabel(alt.label, fallback),
+        onTap: openWithPlayTarget(req, OPEN_WITH_PREFIX + alt.ref)
+      });
+    } else if (alt.external) {
+      // `Abrir con` sólo reenvía URLs públicas; no encadena otro resolver.
+      continue;
+    }
+  }
+
+  if (!items.length) return { toast: { text: "No se encontraron calidades para abrir.", role: "error" } };
+
+  return {
+    menu: {
+      title: "Elige calidad",
+      titleEn: "Choose quality",
+      items: items.slice(0, 8)
+    }
+  };
+}
+
 export async function screenEvent(ev) {
   const name = ev && (ev.name != null ? ev.name : ev.event);
   const value = ev && (ev.value != null ? ev.value : ev.arg);
   const state = (ev && ev.state) || {};
   try {
+    if (name === "open_with_choose_quality") return await openWithQualityMenu(value != null ? value : ev.arg);
     if (name === "open") return { state: await loadTab("inicio") };
     if (name === "reload") return { state: await loadTab(state.tab || "inicio") };
     if (name === "category") {
