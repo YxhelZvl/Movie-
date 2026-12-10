@@ -14,13 +14,10 @@ function baseUrl() {
 
 function enc(s) { return encodeURIComponent(String(s)); }
 
-// Prueba temporal `externalResolve` → app puente `Abrir con`.
-const OPEN_WITH_TEST_REF = "open-with-test";
-const OPEN_WITH_TEST_ID = "open-with-test";
-const OPEN_WITH_TEST_TITLE = "Probar Abrir con";
+// `externalResolve` → app puente `Abrir con`. Un prefijo en `ref` elige este modo por título.
+const OPEN_WITH_PREFIX = "open-with-player:";
 const OPEN_WITH_PROTOCOL = "open-with";
 const OPEN_WITH_RESOLVER = "com.yxhelzvl.kinoopenwithbridge";
-const OPEN_WITH_TEST_URL = "https://www.learningcontainer.com/wp-content/uploads/2020/05/sample-mp4-file.mp4";
 
 // ---------- error mapping (kino.error; sin exponer internals) ----------
 
@@ -100,19 +97,30 @@ export async function episodes(ref) {
 }
 
 export async function resolve(ref, options) {
-  // Prueba `externalResolve`: la app puente recibe la URL real en `ref`, abre `Abrir con…`, y Kino no reproduce.
-  if (ref === OPEN_WITH_TEST_REF) {
-    return {
-      external: {
-        protocol: OPEN_WITH_PROTOCOL,
-        ref: OPEN_WITH_TEST_URL,
-        resolver: OPEN_WITH_RESOLVER
-      }
-    };
-  }
+  const rawRef = typeof ref === "string" ? ref : "";
+  const wantsOpenWith = rawRef.indexOf(OPEN_WITH_PREFIX) === 0;
+  const sourceRef = wantsOpenWith ? rawRef.slice(OPEN_WITH_PREFIX.length) : ref;
 
   // Kino `resolve(ref, options)` -> Stream ; nuestro servidor re-pide token fresco; no inventa; no expone Movp2.
-  return api("/kino/resolve", { ref: ref, options: options || null });
+  const stream = await api("/kino/resolve", { ref: sourceRef, options: options || null });
+
+  if (!wantsOpenWith) return stream;
+
+  // `Abrir con`: Kino no reproduce; la app puente recibe la URL real en `external.ref`.
+  if (!stream || typeof stream.url !== "string" || !stream.url) {
+    throw kino.error("unavailable", "open_with_no_url", { userMessage: "Este contenido no tiene una dirección para abrir." });
+  }
+  if (stream.drm || stream.external || stream.embed || stream.signing) {
+    throw kino.error("unavailable", "open_with_unsupported_stream", { userMessage: "Este contenido no se puede abrir con otro reproductor." });
+  }
+
+  return {
+    external: {
+      protocol: OPEN_WITH_PROTOCOL,
+      ref: stream.url,
+      resolver: OPEN_WITH_RESOLVER
+    }
+  };
 }
 
 
@@ -296,6 +304,7 @@ function heroPage(it) {
                   crossAxisAlignment: "center",
                   children: [
                     { type: "ElevatedButton", key: "hero-play-" + it.id, icon: "play", borderRadius: "full", labelText: "Ver ahora", labelTextEn: "Watch now", onPressed: { go: { play: target } } },
+                    openWithButton(it, "hero-open-with-" + it.id),
                     { type: "IconButton", key: "hero-info-" + it.id, icon: "info", labelText: "Detalles", labelTextEn: "Details", onPressed: { go: { title: target } } }
                   ]
                 }
@@ -359,29 +368,29 @@ function railStrip(r, i) {
   };
 }
 
-function openWithTestButton() {
+function openWithTarget(it) {
+  return {
+    ref: OPEN_WITH_PREFIX + (it.ref || ""),
+    kind: it.kind,
+    id: it.id,
+    title: it.title,
+    adult: it.adult === true
+  };
+}
+
+function openWithButton(it, key) {
   return {
     type: "ElevatedButton",
-    key: "test-open-with",
+    key: key,
     icon: "open_in_new",
-    labelText: "Probar Abrir con…",
-    labelTextEn: "Test Open with…",
-    onPressed: {
-      go: {
-        play: {
-          ref: OPEN_WITH_TEST_REF,
-          kind: "movie",
-          id: OPEN_WITH_TEST_ID,
-          title: OPEN_WITH_TEST_TITLE
-        }
-      }
-    }
+    labelText: "Abrir con…",
+    labelTextEn: "Open with…",
+    onPressed: { go: { play: openWithTarget(it) } }
   };
 }
 
 function inicioBody(rows) {
   const kids = [];
-  kids.push(openWithTestButton());
   const hero = heroNode(heroSlides(rows));
   if (hero) kids.push(hero);
   rows.forEach((r, i) => {
