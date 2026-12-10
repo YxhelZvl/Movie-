@@ -6,7 +6,7 @@
 // ---------- base + config ----------
 
 // PRUEBA: dirección hardcoded. (Kino exige que el host esté en `hosts`.)
-const SERVER = "https://pharmacy-salon-toll-store.trycloudflare.com";
+const SERVER = "https://rain-uri-calgary-petroleum.trycloudflare.com";
 
 function baseUrl() {
   return SERVER.replace(/\/+$/, "");
