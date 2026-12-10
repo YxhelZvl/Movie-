@@ -545,12 +545,12 @@ function statusBody(kind) {
 }
 
 // Rutas propias de la pantalla: "Ver más" y resultados de búsqueda, con `Abrir con…` en cada tarjeta.
-function backAppBar(title, searchEvent, searchArg) {
+function backAppBar(title, searchEvent, searchArg, withSettings) {
   const actions = [];
   if (searchEvent) {
     actions.push({ type: "IconButton", key: "route-search", icon: "search", labelText: "Buscar", labelTextEn: "Search", onPressed: { event: searchEvent, arg: searchArg } });
   }
-  actions.push({ type: "IconButton", key: "route-settings", icon: "settings", labelText: "Ajustes", labelTextEn: "Settings", onPressed: "open_settings" });
+  if (withSettings !== false) actions.push({ type: "IconButton", key: "route-settings", icon: "settings", labelText: "Ajustes", labelTextEn: "Settings", onPressed: "open_settings" });
   return {
     type: "AppBar",
     title: title,
@@ -739,6 +739,27 @@ function searchBody(s) {
   };
 }
 
+function qualityBody(s) {
+  const items = Array.isArray(s.qualityItems) ? s.qualityItems : [];
+  if (!items.length) {
+    return { type: "emptyState", icon: "open_in_new", title: "Sin calidades", titleEn: "No qualities", text: "No se encontraron calidades para abrir.", textEn: "No qualities found to open." };
+  }
+  const rows = [
+    { type: "Text", text: "Elige una calidad para abrir con otro reproductor.", textEn: "Choose a quality to open with another player.", style: "p", maxLines: 2 }
+  ];
+  items.forEach((q, i) => {
+    rows.push({
+      type: "ElevatedButton",
+      key: "quality-" + i,
+      icon: i === 0 ? "play" : "open_in_new",
+      labelText: String(q.label || "Calidad").slice(0, 40),
+      labelTextEn: String(q.labelEn || q.label || "Quality").slice(0, 40),
+      onPressed: { event: "open_with_pick", arg: String(i) }
+    });
+  });
+  return { type: "ListView", key: "quality-list", flex: 1, gap: 8, padding: 12, items: rows };
+}
+
 function settingsBody() {
   const enabled = openWithEnabled();
   const intro = enabled
@@ -794,7 +815,8 @@ export async function screen(ctx) {
   const view = s.view || (routeName !== "main" ? routeName : "main");
 
   if (view === "search") return { type: "Scaffold", appBar: searchAppBar(), body: searchBody(s) };
-  if (view === "settings") return { type: "Scaffold", appBar: backAppBar("Ajustes"), body: settingsBody() };
+  if (view === "quality") return { type: "Scaffold", appBar: backAppBar(String(s.qualityTitle || "Elige calidad"), null, null, false), body: qualityBody(s) };
+  if (view === "settings") return { type: "Scaffold", appBar: backAppBar("Ajustes", null, null, false), body: settingsBody() };
   if (view === "episodes") {
     return { type: "Scaffold", appBar: backAppBar("Capítulos"), body: episodesBody(s) };
   }
@@ -878,7 +900,7 @@ function openWithMenuLabel(label, fallback) {
   return text.slice(0, 40) || String(fallback || "Calidad").slice(0, 40);
 }
 
-async function openWithQualityMenu(rawArg) {
+async function openWithQualityMenu(rawArg, backView) {
   let req = {};
   try {
     req = typeof rawArg === "string" ? JSON.parse(rawArg) : (rawArg || {});
@@ -901,7 +923,7 @@ async function openWithQualityMenu(rawArg) {
     items.push({
       label: openWithMenuLabel(stream.label, req.title || "Calidad original"),
       labelEn: openWithMenuLabel(stream.label, req.title || "Original quality"),
-      onTap: openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + stream.url)
+      go: openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + stream.url).go
     });
   }
 
@@ -915,13 +937,13 @@ async function openWithQualityMenu(rawArg) {
       items.push({
         label: openWithMenuLabel(alt.label, fallback),
         labelEn: openWithMenuLabel(alt.label, fallback),
-        onTap: openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + alt.url)
+        go: openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + alt.url).go
       });
     } else if (typeof alt.ref === "string" && alt.ref) {
       items.push({
         label: openWithMenuLabel(alt.label, fallback),
         labelEn: openWithMenuLabel(alt.label, fallback),
-        onTap: openWithPlayTarget(req, OPEN_WITH_PREFIX + alt.ref)
+        go: openWithPlayTarget(req, OPEN_WITH_PREFIX + alt.ref).go
       });
     } else if (alt.external) {
       // `Abrir con` sólo reenvía URLs públicas; no encadena otro resolver.
@@ -932,11 +954,13 @@ async function openWithQualityMenu(rawArg) {
   if (!items.length) return { toast: { text: "No se encontraron calidades para abrir.", role: "error" } };
 
   return {
-    menu: {
-      title: "Elige calidad",
-      titleEn: "Choose quality",
-      items: items.slice(0, 8)
-    }
+    state: {
+      view: "quality",
+      qualityBack: backView === "more" || backView === "search" || backView === "episodes" ? backView : "main",
+      qualityTitle: "Elige calidad",
+      qualityItems: items.slice(0, 8)
+    },
+    focus: "quality-0"
   };
 }
 
@@ -1025,7 +1049,14 @@ export async function screenEvent(ev) {
       if (!openWithEnabled()) {
         return { toast: { text: "Abrir con está desactivado. Actívalo en Ajustes.", role: "info" } };
       }
-      return await openWithQualityMenu(value != null ? value : ev.arg);
+      return await openWithQualityMenu(value != null ? value : ev.arg, state.view);
+    }
+    if (name === "open_with_pick") {
+      const items = Array.isArray(state.qualityItems) ? state.qualityItems : [];
+      const idx = Number(value);
+      const item = Number.isInteger(idx) && idx >= 0 ? items[idx] : null;
+      if (!item || !item.go) return {};
+      return { go: item.go };
     }
     if (name === "open") {
       const route = ev && ev.route;
@@ -1151,6 +1182,10 @@ export async function screenEvent(ev) {
       return { go: { url: { href: OPEN_WITH_APK_URL, title: "Descargar app puente" } } };
     }
     if (name === "go_back") {
+      if (state.view === "quality") {
+        const back = state.qualityBack === "more" || state.qualityBack === "search" || state.qualityBack === "episodes" ? state.qualityBack : "main";
+        return { state: { view: back, qualityItems: null, qualityTitle: null } };
+      }
       if (state.view === "settings") {
         const back = state.settingsBack === "more" || state.settingsBack === "search" || state.settingsBack === "episodes" ? state.settingsBack : "main";
         return { state: { view: back } };
