@@ -694,8 +694,7 @@ function searchBody(s) {
       gap: 12,
       padding: 12,
       children: [
-        { type: "emptyState", icon: "search", title: "Buscar en Movp", titleEn: "Search Movp", text: "Escribe un título y pulsa Buscar.", textEn: "Type a title and press Search." },
-        { type: "ElevatedButton", key: "search-go", icon: "search", borderRadius: "full", labelText: "Buscar", labelTextEn: "Search", onPressed: "search" }
+        { type: "emptyState", icon: "search", title: "Buscar en Movp", titleEn: "Search Movp", text: "Escribe un título y toca la lupa.", textEn: "Type a title and tap the magnifier." }
       ]
     };
   }
