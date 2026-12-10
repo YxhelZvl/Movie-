@@ -14,6 +14,14 @@ function baseUrl() {
 
 function enc(s) { return encodeURIComponent(String(s)); }
 
+// Prueba temporal `externalResolve` → app puente `Abrir con`.
+const OPEN_WITH_TEST_REF = "open-with-test";
+const OPEN_WITH_TEST_ID = "open-with-test";
+const OPEN_WITH_TEST_TITLE = "Probar Abrir con";
+const OPEN_WITH_PROTOCOL = "open-with";
+const OPEN_WITH_RESOLVER = "com.yxhelzvl.kinoopenwithbridge";
+const OPEN_WITH_TEST_URL = "https://www.learningcontainer.com/wp-content/uploads/2020/05/sample-mp4-file.mp4";
+
 // ---------- error mapping (kino.error; sin exponer internals) ----------
 
 function kinoCodeFor(status) {
@@ -92,6 +100,17 @@ export async function episodes(ref) {
 }
 
 export async function resolve(ref, options) {
+  // Prueba `externalResolve`: la app puente recibe la URL real en `ref`, abre `Abrir con…`, y Kino no reproduce.
+  if (ref === OPEN_WITH_TEST_REF) {
+    return {
+      external: {
+        protocol: OPEN_WITH_PROTOCOL,
+        ref: OPEN_WITH_TEST_URL,
+        resolver: OPEN_WITH_RESOLVER
+      }
+    };
+  }
+
   // Kino `resolve(ref, options)` -> Stream ; nuestro servidor re-pide token fresco; no inventa; no expone Movp2.
   return api("/kino/resolve", { ref: ref, options: options || null });
 }
@@ -340,8 +359,29 @@ function railStrip(r, i) {
   };
 }
 
+function openWithTestButton() {
+  return {
+    type: "ElevatedButton",
+    key: "test-open-with",
+    icon: "open_in_new",
+    labelText: "Probar Abrir con…",
+    labelTextEn: "Test Open with…",
+    onPressed: {
+      go: {
+        play: {
+          ref: OPEN_WITH_TEST_REF,
+          kind: "movie",
+          id: OPEN_WITH_TEST_ID,
+          title: OPEN_WITH_TEST_TITLE
+        }
+      }
+    }
+  };
+}
+
 function inicioBody(rows) {
   const kids = [];
+  kids.push(openWithTestButton());
   const hero = heroNode(heroSlides(rows));
   if (hero) kids.push(hero);
   rows.forEach((r, i) => {

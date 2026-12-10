@@ -1,7 +1,7 @@
 {
   "id": "moviep-yxhel",
   "name": "Movie+",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "apiVersion": 28,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -12,6 +12,9 @@
     "rain-uri-calgary-petroleum.trycloudflare.com"
   ],
   "streamHosts": "any",
+  "externalResolver": {
+    "package": "com.yxhelzvl.kinoopenwithbridge"
+  },
   "capabilities": [
     "search",
     "home",
@@ -19,7 +22,8 @@
     "episodes",
     "resolve",
     "download",
-    "screen"
+    "screen",
+    "externalResolve"
   ],
   "settings": [],
   "categories": [
