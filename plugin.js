@@ -189,15 +189,33 @@ function searchAppBar() {
   };
 }
 
-// Destacado: hasta 6 títulos con póster; en Inicio mezcla película + serie (3 y 3).
+// ---- Diseño (solo dibuja; no cambia ninguna función) ----
+// Rojo transparente: el color `primaryContainer` del tema (sale del acento rojizo de tu manifiesto)
+// pintado con `opacity` encima de la imagen o como franja de fondo.
+const LAYER = { top: 0, left: 0, right: 0, bottom: 0 };
+const STRIP_MAX = 20;  // títulos visibles por fila en Inicio; "Ver más" abre la lista completa
+const GRID_MAX = 100;  // títulos de una categoría (una página de tu servidor)
+
+function rowIcon(r) {
+  const id = String((r && r.id) || "");
+  const cat = CATEGORY_TABS.find((c) => c.value === id);
+  if (cat) return cat.icon;
+  if (id === "movies-new") return "movie";
+  if (id === "series-new") return "tv";
+  return "star";
+}
+
+// Destacado: hasta 6 títulos con póster, sin repetir (3 de cada fila en Inicio).
 function heroSlides(rows) {
   const out = [];
+  const seen = new Set();
   const per = rows.length > 1 ? 3 : 6;
   for (const r of rows) {
     const items = r && Array.isArray(r.items) ? r.items : [];
     let n = 0;
     for (const it of items) {
-      if (it && it.ref && it.poster) {
+      if (it && it.ref && it.poster && !seen.has(it.id)) {
+        seen.add(it.id);
         out.push(it);
         n++;
         if (n >= per || out.length >= 6) break;
@@ -208,50 +226,152 @@ function heroSlides(rows) {
   return out;
 }
 
-function heroCardOf(it) {
+// Tarjeta del carrusel: póster de fondo, rojo transparente encima, póster pequeño, etiqueta,
+// título, datos, "Ver ahora" y el botón de detalles. Tocar la tarjeta también abre los detalles.
+function heroPage(it) {
+  const target = { ref: it.ref, kind: it.kind, id: it.id, title: it.title };
+  const tag = Array.isArray(it.genres) && it.genres[0] ? String(it.genres[0]) : (it.kind === "series" ? "Serie" : "Película");
   const bits = [it.kind === "series" ? "Serie" : "Película"];
-  if (it.year) bits.push(it.year);
+  const bitsEn = [it.kind === "series" ? "Series" : "Movie"];
+  if (it.year) { bits.push(String(it.year)); bitsEn.push(String(it.year)); }
+  const height = { compact: 200, expanded: 240 };
   return {
-    type: "heroCard",
+    type: "Card",
     key: "hero-" + it.id,
-    height: { compact: 200, expanded: 240 },
-    title: it.title,
-    text: bits.join(" · "),
-    image: it.poster,
-    buttons: [
-      {
-        type: "ElevatedButton",
-        key: "hero-play-" + it.id,
-        icon: "play",
-        labelText: "Ver ahora",
-        onPressed: { go: { play: { ref: it.ref, kind: it.kind, id: it.id, title: it.title } } }
-      },
-      {
-        type: "TextButton",
-        key: "hero-info-" + it.id,
-        icon: "info",
-        labelText: "Detalles",
-        onPressed: { go: { title: { ref: it.ref, kind: it.kind, id: it.id, title: it.title } } }
-      }
-    ]
+    flush: true,
+    borderRadius: "large",
+    margin: 4,
+    onTap: { go: { title: target } },
+    children: [{
+      type: "Stack",
+      height: height,
+      children: [
+        { type: "Image", url: it.poster, fill: true, height: height, fit: "cover", focus: "top", alt: "" },
+        { type: "Column", background: "primaryContainer", opacity: 0.8, positioned: LAYER, children: [{ type: "Spacer" }] },
+        {
+          type: "Row",
+          gap: 12,
+          padding: 12,
+          crossAxisAlignment: "center",
+          positioned: LAYER,
+          children: [
+            {
+              type: "Card",
+              flush: true,
+              borderRadius: "medium",
+              elevation: 6,
+              children: [{ type: "Image", url: it.poster, width: { compact: 96, expanded: 120 }, aspect: "2:3", alt: it.title }]
+            },
+            {
+              type: "Column",
+              gap: 8,
+              flex: 1,
+              crossAxisAlignment: "start",
+              children: [
+                { type: "Badge", text: tag, textEn: tag, color: "primary" },
+                { type: "Text", text: it.title, textEn: it.title, style: "h3", maxLines: 2 },
+                { type: "Text", text: bits.join(" · "), textEn: bitsEn.join(" · "), style: "caption", color: "muted", maxLines: 1 },
+                {
+                  type: "Row",
+                  gap: 8,
+                  crossAxisAlignment: "center",
+                  children: [
+                    { type: "ElevatedButton", key: "hero-play-" + it.id, icon: "play", borderRadius: "full", labelText: "Ver ahora", labelTextEn: "Watch now", onPressed: { go: { play: target } } },
+                    { type: "IconButton", key: "hero-info-" + it.id, icon: "info", labelText: "Detalles", labelTextEn: "Details", onPressed: { go: { title: target } } }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }]
   };
 }
 
 function heroNode(slides) {
   if (!slides.length) return null;
-  if (slides.length === 1) return heroCardOf(slides[0]);
-  return { type: "PageView", key: "hero", autoPlayMs: 6000, children: slides.map(heroCardOf) };
+  if (slides.length === 1) return heroPage(slides[0]);
+  return {
+    type: "PageView",
+    key: "hero",
+    viewportFraction: { compact: 0.92, medium: 0.6, expanded: 0.45 },
+    padEnds: false,
+    autoPlayMs: 6000,
+    children: slides.map(heroPage)
+  };
 }
 
-function railOf(r, i) {
-  const node = {
-    type: "titleRail",
-    key: "rail-" + ((r && r.id) || i),
-    title: (r && r.title) || "",
-    items: (r && Array.isArray(r.items)) ? r.items : []
+// Encabezado de cada fila: franja de rojo transparente con ícono, nombre y "Ver más" (la lista completa de tu servidor).
+function sectionBand(r, i, subtitle) {
+  const key = (r && r.id) || i;
+  const title = (r && r.title) || "";
+  const head = [{ type: "Text", text: title, textEn: title, style: "h4", maxLines: 1 }];
+  if (subtitle) head.push({ type: "Text", text: subtitle, textEn: subtitle, style: "caption", color: "muted", maxLines: 1 });
+  const children = [
+    { type: "Icon", name: rowIcon(r), color: "primary" },
+    { type: "Column", flex: 1, crossAxisAlignment: "start", children: head }
+  ];
+  if (r && r.ref) {
+    children.push({ type: "TextButton", key: "more-" + key, icon: "arrow_forward", labelText: "Ver más", labelTextEn: "See more", onPressed: { go: { browse: { ref: r.ref, title: title } } } });
+  }
+  return {
+    type: "Stack",
+    key: "band-" + key,
+    children: [
+      { type: "Column", background: "primaryContainer", opacity: 0.55, borderRadius: "large", positioned: LAYER, children: [{ type: "Spacer" }] },
+      { type: "Row", gap: 8, padding: { x: 12, y: 8 }, crossAxisAlignment: "center", children: children }
+    ]
   };
-  if (r && r.ref) node.ref = r.ref; // "Ver más" -> Kino browse (paged por el servidor)
-  return node;
+}
+
+function railStrip(r, i) {
+  const key = (r && r.id) || i;
+  const items = (r && Array.isArray(r.items) ? r.items : []).slice(0, STRIP_MAX);
+  return {
+    type: "SingleChildScrollView",
+    key: "strip-" + key,
+    direction: "horizontal",
+    children: [{
+      type: "Row",
+      gap: 8,
+      children: items.map((it, j) => ({ type: "titleCard", key: "c-" + key + "-" + j, item: it, size: "medium" }))
+    }]
+  };
+}
+
+function inicioBody(rows) {
+  const kids = [];
+  const hero = heroNode(heroSlides(rows));
+  if (hero) kids.push(hero);
+  rows.forEach((r, i) => {
+    if (!r || !Array.isArray(r.items) || !r.items.length) return;
+    kids.push(sectionBand(r, i));
+    kids.push(railStrip(r, i));
+  });
+  return { type: "SingleChildScrollView", key: "inicio-scroll", flex: 1, children: [{ type: "Column", gap: 16, padding: 12, children: kids }] };
+}
+
+// Una categoría (T_1..T_7): franja con el nombre y la cantidad, y una cuadrícula de pósters.
+function categoryBody(row) {
+  const items = row.items.slice(0, GRID_MAX);
+  const n = row.items.length;
+  return {
+    type: "Column",
+    children: [
+      { type: "Column", padding: { x: 12, y: 8 }, children: [sectionBand(row, 0, n === 1 ? "1 título" : n + " títulos")] },
+      {
+        type: "ListView",
+        key: "grid-" + row.id,
+        flex: 1,
+        columns: { compact: 3, medium: 4, expanded: 6 },
+        gap: 8,
+        padding: 8,
+        items: items.map((it, i) => ({ type: "titleCard", key: "g-" + i + "-" + it.id, item: it, size: "small" })),
+        empty: { type: "emptyState", icon: "movie", title: "Aún no hay títulos", titleEn: "No titles yet", text: "Esta sección no tiene contenido por ahora.", textEn: "This section has nothing for now." }
+      }
+    ]
+  };
 }
 
 function statusBody(kind) {
@@ -261,28 +381,31 @@ function statusBody(kind) {
       gap: 12,
       padding: 16,
       children: [
-        { type: "errorState", icon: "error", title: "No se pudo cargar", text: "Tu servidor no respondió. Intenta de nuevo." },
-        { type: "ElevatedButton", icon: "refresh", labelText: "Reintentar", onPressed: "reload" }
+        { type: "errorState", icon: "error", title: "No se pudo cargar", titleEn: "Could not load", text: "Tu servidor no respondió. Intenta de nuevo.", textEn: "Your server did not answer. Try again." },
+        { type: "ElevatedButton", icon: "refresh", borderRadius: "full", labelText: "Reintentar", labelTextEn: "Try again", onPressed: "reload" }
       ]
     };
   }
   if (kind === "empty") {
-    return { type: "emptyState", icon: "movie", title: "Aún no hay títulos", text: "Esta sección no tiene contenido por ahora." };
+    return { type: "emptyState", icon: "movie", title: "Aún no hay títulos", titleEn: "No titles yet", text: "Esta sección no tiene contenido por ahora.", textEn: "This section has nothing for now." };
   }
+  const posters = () => ({ type: "Row", gap: 8, children: [1, 2, 3].map(() => ({ type: "Skeleton", shape: "card", width: 120 })) });
   return {
     type: "Column",
-    gap: 12,
+    gap: 16,
+    padding: 12,
     children: [
-      { type: "Skeleton", shape: "card" },
-      { type: "Skeleton", shape: "card" },
-      { type: "Skeleton", shape: "card" }
+      { type: "Skeleton", shape: "block", height: 200 },
+      { type: "Skeleton", shape: "line", width: 160 },
+      posters(),
+      { type: "Skeleton", shape: "line", width: 160 },
+      posters()
     ]
   };
 }
 
 export async function screen(ctx) {
   const s = (ctx && ctx.state) || {};
-  const tab = TABS.some((t) => t.value === s.tab) ? s.tab : "inicio";
   const appBar = s.searching ? searchAppBar() : mainAppBar(s.category || null);
   const shell = (body) => ({ type: "Scaffold", appBar: appBar, body: body });
 
@@ -292,19 +415,12 @@ export async function screen(ctx) {
   const rows = Array.isArray(s.rows) ? s.rows : [];
   if (!rows.length) return shell(statusBody("empty"));
 
-  const hero = heroNode(heroSlides(rows));
-  const children = [];
-  if (hero) children.push(hero);
-  rows.forEach((r, i) => {
-    const rail = railOf(r, i);
-    if (rail.items.length) children.push(rail);
-  });
-
-  return shell({
-    type: "SingleChildScrollView",
-    flex: 1,
-    children: [{ type: "Column", gap: 12, children: children }]
-  });
+  if (s.category) {
+    const row = rows[0];
+    if (row && Array.isArray(row.items) && row.items.length) return shell(categoryBody(row));
+    return shell(statusBody("empty"));
+  }
+  return shell(inicioBody(rows));
 }
 
 async function loadCategory(ref) {
