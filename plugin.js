@@ -275,6 +275,8 @@ function searchAppBar() {
 const LAYER = { top: 0, left: 0, right: 0, bottom: 0 };
 const STRIP_MAX = 20;  // títulos visibles por fila en Inicio; "Ver más" abre la lista completa
 const GRID_MAX = 100;  // títulos de una categoría (una página de tu servidor)
+const MORE_MAX = 150;  // tope de "Ver más" para no pasar el límite de estado de Kino (64 KB)
+const EPISODES_PAGE = 60;  // capítulos dibujados de entrada; "Mostrar más" añade otra tanda
 
 function rowIcon(r) {
   const id = String((r && r.id) || "");
@@ -357,7 +359,7 @@ function heroPage(it) {
                   crossAxisAlignment: "center",
                   children: [
                     { type: "ElevatedButton", key: "hero-play-" + it.id, icon: "play", borderRadius: "full", labelText: "Ver ahora", labelTextEn: "Watch now", onPressed: { go: { play: target } } },
-                    openWithButton(it, "hero-open-with-" + it.id),
+                    it.kind === "series" ? episodesButton(it, "hero-episodes-" + it.id) : openWithButton(it, "hero-open-with-" + it.id),
                     { type: "IconButton", key: "hero-info-" + it.id, icon: "info", labelText: "Detalles", labelTextEn: "Details", onPressed: { go: { title: target } } }
                   ]
                 }
@@ -443,9 +445,21 @@ function openWithButton(it, key) {
   };
 }
 
+function episodesButton(it, key) {
+  return {
+    type: "TextButton",
+    key: key,
+    icon: "tv",
+    labelText: "Capítulos",
+    labelTextEn: "Episodes",
+    onPressed: { event: "open_episodes", arg: JSON.stringify({ ref: it.ref || "", id: it.id || "", title: it.title || "" }) }
+  };
+}
+
 function titleCardWithOpenWith(it, key, size) {
   const children = [{ type: "titleCard", key: key + "-card", item: it, size: size || "medium" }];
-  if (it && it.kind !== "series") children.push(openWithButton(it, key + "-open-with"));
+  if (it && it.kind === "series") children.push(episodesButton(it, key + "-episodes"));
+  else if (it) children.push(openWithButton(it, key + "-open-with"));
   return { type: "Column", key: key + "-with-open", children: children };
 }
 
@@ -524,7 +538,7 @@ function backAppBar(title, searchEvent, searchArg) {
     title: title,
     mergeWithKinoBar: true,
     dense: true,
-    leading: { type: "IconButton", icon: "arrow_back", labelText: "Atrás", labelTextEn: "Back", onPressed: "back" },
+    leading: { type: "IconButton", icon: "arrow_back", labelText: "Atrás", labelTextEn: "Back", onPressed: "go_back" },
     actions: actions
   };
 }
@@ -543,6 +557,107 @@ function cardGrid(key, items) {
 
 function titlesLine(n) {
   return n === 1 ? "1 título" : n + " títulos";
+}
+
+function episodeLine(e) {
+  const t = e && e.s ? "T" + e.s : "";
+  const n = e && e.n ? "E" + e.n : "";
+  return (t + " " + n).trim() || "Capítulo";
+}
+
+function episodeMenuId(s, e) {
+  return safeId("ep-" + String(s.episodesId || s.episodesRef || "") + "-" + e.s + "-" + e.n);
+}
+
+function episodeText(e) {
+  const line = episodeLine(e);
+  return (e && e.title ? line + " · " + e.title : line).slice(0, 200);
+}
+
+function episodeCountLine(n) {
+  return n === 1 ? "1 capítulo" : n + " capítulos";
+}
+
+function episodesBody(s) {
+  if (!Array.isArray(s.episodesItems)) return statusBody("loading");
+  const items = s.episodesItems;
+  const title = String(s.episodesTitle || "Capítulos");
+  const seasons = Array.isArray(s.episodesSeasons) ? s.episodesSeasons : [];
+  const current = Number(s.episodesSeason || 1) || 1;
+  const shown = Math.max(1, Math.min(items.length, Number(s.episodesShown || EPISODES_PAGE) || EPISODES_PAGE));
+  const visible = items.slice(0, shown);
+  const seriesTarget = {
+    ref: String(s.episodesRef || ""),
+    kind: "series",
+    id: safeId(s.episodesId || s.episodesRef),
+    title: title.slice(0, 200)
+  };
+  const head = [
+    { type: "Text", text: title, textEn: title, style: "h4", maxLines: 2 },
+    { type: "Text", text: episodeCountLine(items.length), textEn: (items.length === 1 ? "1 episode" : items.length + " episodes"), style: "caption", color: "muted", maxLines: 1 },
+    { type: "TextButton", key: "episodes-open-series", icon: "info", labelText: "Ver serie en Kino", labelTextEn: "Open series in Kino", onPressed: { go: { title: seriesTarget } } }
+  ];
+  if (seasons.length > 1) {
+    head.push({
+      type: "DropdownButton",
+      key: "episode-season",
+      labelText: "Temporada",
+      labelTextEn: "Season",
+      value: String(current),
+      options: seasons.slice(0, 50).map((x) => ({
+        value: String(x.n),
+        label: String(x.title || ("Temporada " + x.n)).slice(0, 40),
+        labelEn: String(x.title || ("Season " + x.n)).slice(0, 40)
+      })),
+      onChanged: "episode_season"
+    });
+  }
+  const kids = [{ type: "Column", padding: { x: 12, y: 8 }, gap: 8, crossAxisAlignment: "start", children: head }];
+  if (!items.length) {
+    kids.push({ type: "emptyState", icon: "tv", title: "Sin capítulos", titleEn: "No episodes", text: "Esta serie no tiene capítulos por ahora.", textEn: "This series has no episodes for now." });
+  } else {
+    kids.push({
+      type: "ListView",
+      key: "episodes-list",
+      flex: 1,
+      gap: 8,
+      padding: 8,
+      items: visible.map((e) => ({
+        type: "Card",
+        key: "ep-" + e.s + "-" + e.n,
+        children: [{
+          type: "Row",
+          gap: 8,
+          padding: 8,
+          crossAxisAlignment: "center",
+          children: [
+            { type: "Text", text: episodeText(e), textEn: episodeText(e), style: "p", flex: 1, maxLines: 2 },
+            {
+              type: "IconButton",
+              key: "ep-open-" + e.s + "-" + e.n,
+              icon: "open_in_new",
+              labelText: "Abrir con…",
+              labelTextEn: "Open with…",
+              onPressed: {
+                event: "open_with_choose_quality",
+                arg: JSON.stringify({
+                  ref: e.ref,
+                  kind: "episode",
+                  id: episodeMenuId(s, e),
+                  title: (title + " " + episodeText(e)).slice(0, 200),
+                  adult: false
+                })
+              }
+            }
+          ]
+        }]
+      }))
+    });
+    if (items.length > shown) {
+      kids.push({ type: "TextButton", key: "episodes-more", icon: "expand_more", labelText: "Mostrar más capítulos", labelTextEn: "Show more episodes", onPressed: "episodes_more" });
+    }
+  }
+  return { type: "Column", flex: 1, children: kids };
 }
 
 function moreBody(s) {
@@ -573,7 +688,16 @@ function moreBody(s) {
 function searchBody(s) {
   const items = Array.isArray(s.searchResults) ? s.searchResults : null;
   if (!items) {
-    return { type: "emptyState", icon: "search", title: "Buscar en Movp", titleEn: "Search Movp", text: "Escribe un título y pulsa buscar.", textEn: "Type a title and press search." };
+    return {
+      type: "Column",
+      flex: 1,
+      gap: 12,
+      padding: 12,
+      children: [
+        { type: "emptyState", icon: "search", title: "Buscar en Movp", titleEn: "Search Movp", text: "Escribe un título y pulsa Buscar.", textEn: "Type a title and press Search." },
+        { type: "ElevatedButton", key: "search-go", icon: "search", borderRadius: "full", labelText: "Buscar", labelTextEn: "Search", onPressed: "search" }
+      ]
+    };
   }
   if (!items.length) {
     const q = String(s.searchQuery || "");
@@ -597,10 +721,15 @@ export async function screen(ctx) {
   const s = (ctx && ctx.state) || {};
   const route = (ctx && ctx.route) || {};
   const routeName = route.name || "main";
+  // Navegación por estado (como la versión que ya funcionaba); la ruta solo sirve al entrar desde Kino.
+  const view = s.view || (routeName !== "main" ? routeName : "main");
 
-  if (routeName === "search") return { type: "Scaffold", appBar: searchAppBar(), body: searchBody(s) };
-  if (routeName === "more") {
-    return { type: "Scaffold", appBar: backAppBar("Ver más", "open_search_within", String(s.moreRef || "")), body: moreBody(s) };
+  if (view === "search") return { type: "Scaffold", appBar: searchAppBar(), body: searchBody(s) };
+  if (view === "episodes") {
+    return { type: "Scaffold", appBar: backAppBar("Capítulos"), body: episodesBody(s) };
+  }
+  if (view === "more") {
+    return { type: "Scaffold", appBar: backAppBar(String(s.moreTitle || "Ver más"), "open_search_within", String(s.moreRef || "")), body: moreBody(s) };
   }
 
   const appBar = mainAppBar(s.category || null);
@@ -628,28 +757,46 @@ async function loadCategory(ref) {
   return { ready: true, error: false, searching: false, category: ref, rows: rows };
 }
 
+// La pantalla dibuja como máximo STRIP_MAX por fila: guardar más solo infla el estado de Kino.
+function trimRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((r) => {
+    if (!r || typeof r !== "object") return r;
+    const items = Array.isArray(r.items) ? r.items.slice(0, STRIP_MAX) : [];
+    return Object.assign({}, r, { items: items });
+  });
+}
+
 async function loadTab(tab) {
   if (tab === "peliculas" || tab === "series") {
     const ref = tab === "peliculas" ? "movies-new" : "series-new";
     const page = await api("/kino/browse", { ref: ref, cursor: null });
     const items = page && Array.isArray(page.items) ? page.items : [];
     const rows = items.length
-      ? [{ id: ref, title: tab === "peliculas" ? "Películas" : "Series", ref: ref, items: items }]
+      ? [{ id: ref, title: tab === "peliculas" ? "Películas" : "Series", ref: ref, items: items.slice(0, GRID_MAX) }]
       : [];
     return { tab: tab, ready: true, error: false, searching: false, category: null, rows: rows };
   }
   const rows = await api("/kino/home", undefined);
-  return { tab: "inicio", ready: true, error: false, searching: false, category: null, rows: Array.isArray(rows) ? rows : [] };
+  return { tab: "inicio", ready: true, error: false, searching: false, category: null, rows: trimRows(rows) };
+}
+
+function safeId(v) {
+  const s = String(v == null ? "" : v).replace(/[^A-Za-z0-9._~-]/g, "");
+  return s ? s.slice(0, 128) : undefined;
 }
 
 function openWithPlayTarget(req, refValue) {
+  // Para un capítulo Kino exige la serie; el puente solo necesita la URL, así que se entrega como película.
+  const kind = req.kind === "episode" ? "movie" : (req.kind || "movie");
+  const id = safeId(req.id);
   return {
     go: {
       play: {
         ref: refValue,
-        kind: req.kind,
-        id: req.id,
-        title: req.title,
+        kind: kind,
+        id: id,
+        title: String(req.title || "").slice(0, 200),
         adult: req.adult === true
       }
     }
@@ -723,15 +870,72 @@ async function openWithQualityMenu(rawArg) {
   };
 }
 
-async function moreState(ref, title, state) {
+// Devuelve SOLO las claves nuevas: Kino fusiona el parche por clave y `ui`/`inputs` los maneja él.
+async function moreState(ref, title) {
   const page = await api("/kino/browse", { ref: ref, cursor: null });
   const items = page && Array.isArray(page.items) ? page.items : [];
-  return Object.assign({}, state, {
+  return {
     moreRef: ref,
     moreTitle: title,
     moreItems: items,
     moreNext: page && page.next ? page.next : null
-  });
+  };
+}
+
+// Capítulos de una serie: solo la temporada elegida, recortados a lo que la pantalla dibuja.
+async function episodesState(ref, seriesId, title, wantSeason) {
+  const answer = await api("/kino/episodes", { ref: ref });
+  const list = answer && Array.isArray(answer.episodes) ? answer.episodes : [];
+  const declared = answer && Array.isArray(answer.seasons) ? answer.seasons : [];
+
+  const bySeason = new Map();
+  for (const e of list) {
+    if (!e || typeof e.ref !== "string" || !e.ref) continue;
+    const n = e.season != null ? Number(e.season) : 1;
+    const s = Number.isFinite(n) && n >= 1 && n <= 999 ? Math.floor(n) : 1;
+    if (!bySeason.has(s)) bySeason.set(s, { n: s, title: "", c: 0 });
+    bySeason.get(s).c++;
+  }
+  for (const d of declared) {
+    if (!d) continue;
+    const n = d.number != null ? Number(d.number) : (typeof d.id === "string" ? Number(String(d.id).replace(/[^0-9]/g, "")) : NaN);
+    if (!Number.isFinite(n)) continue;
+    const key = Math.floor(n);
+    if (!bySeason.has(key)) bySeason.set(key, { n: key, title: "", c: 0 });
+    const name = typeof d.title === "string" ? d.title : "";
+    if (name) bySeason.get(key).title = name.slice(0, 80);
+  }
+  const seasons = Array.from(bySeason.values()).sort((a, b) => a.n - b.n);
+  for (const s of seasons) if (!s.title) s.title = "Temporada " + s.n;
+
+  const wanted = Number(wantSeason);
+  const current = seasons.some((x) => x.n === wanted) ? Math.floor(wanted)
+    : (seasons.length ? seasons[0].n : 1);
+
+  const items = list
+    .filter((e) => {
+      if (!e || typeof e.ref !== "string" || !e.ref) return false;
+      const n = e.season != null ? Number(e.season) : 1;
+      const s = Number.isFinite(n) && n >= 1 && n <= 999 ? Math.floor(n) : 1;
+      return s === current;
+    })
+    .slice(0, 500)
+    .map((e) => ({
+      s: current,
+      n: e.number != null ? Number(e.number) || 0 : 0,
+      ref: e.ref,
+      title: typeof e.title === "string" ? e.title.slice(0, 200) : ""
+    }));
+
+  return {
+    episodesRef: ref,
+    episodesId: String(seriesId || ""),
+    episodesTitle: String(title || ""),
+    episodesSeasons: seasons.slice(0, 100),
+    episodesSeason: current,
+    episodesShown: EPISODES_PAGE,
+    episodesItems: items
+  };
 }
 
 function parseEventArg(raw) {
@@ -751,18 +955,34 @@ export async function screenEvent(ev) {
     if (name === "open") {
       const route = ev && ev.route;
       if (route && route.name === "more") {
-        const args = route.args || {};
+        const args = route.args || route.params || {};
         const ref = String(args.ref || state.moreRef || "");
         const title = String(args.title || state.moreTitle || "Ver más");
         if (!ref) return {};
-        if (state.moreRef === ref && Array.isArray(state.moreItems) && state.moreItems.length) return {};
+        if (state.moreRef === ref && Array.isArray(state.moreItems) && state.moreItems.length) return { state: { view: "more" } };
         try {
-          return { state: await moreState(ref, title, state) };
+          return { state: Object.assign({ view: "more" }, await moreState(ref, title)) };
         } catch (e) {
           return { toast: { text: "No se pudo abrir esta lista.", role: "error" } };
         }
       }
-      if (route && route.name === "search") return {};
+      if (route && route.name === "episodes") {
+        const args = route.args || route.params || {};
+        const ref = String(args.ref || state.episodesRef || "");
+        const title = String(args.title || state.episodesTitle || "");
+        const seriesId = String(args.id || state.episodesId || "");
+        if (!ref) return {};
+        if (state.episodesRef === ref && Array.isArray(state.episodesItems) && state.episodesItems.length) {
+          const back = state.view === "more" || state.view === "search" ? state.view : (state.backView || "main");
+          return { state: { view: "episodes", backView: back } };
+        }
+        try {
+          return { state: Object.assign({ view: "episodes", backView: "main" }, await episodesState(ref, seriesId, title)) };
+        } catch (e) {
+          return { toast: { text: "No se pudieron cargar los capítulos.", role: "error" } };
+        }
+      }
+      if (route && route.name === "search") return { state: { view: "search", searchBack: "main" } };
       return { state: await loadTab("inicio") };
     }
     if (name === "reload") return { state: await loadTab(state.tab || "inicio") };
@@ -777,7 +997,7 @@ export async function screenEvent(ev) {
       const title = String(arg.title || "Ver más");
       if (!ref) return { toast: { text: "No se pudo abrir esta lista.", role: "error" } };
       try {
-        return { state: await moreState(ref, title, state), route: { push: "more", params: { ref: ref } } };
+        return { state: Object.assign({ view: "more" }, await moreState(ref, title)) };
       } catch (e) {
         return { toast: { text: "No se pudo abrir esta lista.", role: "error" } };
       }
@@ -789,33 +1009,95 @@ export async function screenEvent(ev) {
       try {
         const page = await api("/kino/browse", { ref: ref, cursor: cursor });
         const extra = page && Array.isArray(page.items) ? page.items : [];
+        const merged = (Array.isArray(state.moreItems) ? state.moreItems : []).concat(extra);
+        const capped = merged.slice(0, MORE_MAX);
         return {
-          state: Object.assign({}, state, {
-            moreItems: (Array.isArray(state.moreItems) ? state.moreItems : []).concat(extra),
-            moreNext: page && page.next ? page.next : null
-          })
+          state: {
+            moreItems: capped,
+            moreNext: capped.length < merged.length ? null : (page && page.next ? page.next : null)
+          }
         };
       } catch (e) {
         return { toast: { text: "No se pudo cargar más.", role: "error" } };
       }
     }
+    if (name === "open_episodes") {
+      const arg = parseEventArg(value);
+      const ref = String(arg.ref || "");
+      const seriesId = String(arg.id || "");
+      const title = String(arg.title || "");
+      if (!ref) return { toast: { text: "No se pudieron cargar los capítulos.", role: "error" } };
+      try {
+        const backView = state.view === "more" || state.view === "search" ? state.view : "main";
+        return { state: Object.assign({ view: "episodes", backView: backView }, await episodesState(ref, seriesId, title)) };
+      } catch (e) {
+        return { toast: { text: "No se pudieron cargar los capítulos.", role: "error" } };
+      }
+    }
+    if (name === "episode_season") {
+      const ref = String(state.episodesRef || "");
+      const fromInput = state.inputs && state.inputs["episode-season"];
+      const season = Number(value != null && String(value).trim() ? value : fromInput);
+      if (!ref || !Number.isFinite(season)) return {};
+      try {
+        const backView = state.backView === "more" || state.backView === "search" ? state.backView : "main";
+        return { state: Object.assign({ view: "episodes", backView: backView }, await episodesState(ref, state.episodesId, state.episodesTitle, season)) };
+      } catch (e) {
+        return { toast: { text: "No se pudo cambiar de temporada.", role: "error" } };
+      }
+    }
+    if (name === "episodes_more") {
+      const shown = Number(state.episodesShown || EPISODES_PAGE) || EPISODES_PAGE;
+      return { state: { episodesShown: shown + EPISODES_PAGE } };
+    }
     if (name === "back") return { route: { pop: true } };
+    if (name === "go_back") {
+      const back = state.backView === "more" || state.backView === "search" ? state.backView : "main";
+      if (back === "main" && !Array.isArray(state.rows)) {
+        try {
+          return { state: Object.assign({ view: "main" }, await loadTab("inicio")) };
+        } catch (e) {
+          return { close: true };
+        }
+      }
+      return { state: { view: back } };
+    }
     if (name === "open_search") {
-      return { state: Object.assign({}, state, { searchWithin: null, searchQuery: "", searchResults: null }), route: { push: "search" } };
+      return {
+        state: {
+          view: "search",
+          searchBack: state.view === "more" ? "more" : "main",
+          searchWithin: null,
+          searchQuery: "",
+          searchTyped: "",
+          searchResults: null
+        }
+      };
     }
     if (name === "open_search_within") {
       const within = String(value || state.moreRef || "");
-      return { state: Object.assign({}, state, { searchWithin: within || null, searchQuery: "", searchResults: null }), route: { push: "search" } };
+      return {
+        state: {
+          view: "search",
+          searchBack: "more",
+          searchWithin: within || null,
+          searchQuery: "",
+          searchTyped: "",
+          searchResults: null
+        }
+      };
     }
-    if (name === "close_search") return { route: { pop: true } };
+    if (name === "close_search") return { state: { view: state.searchBack === "more" ? "more" : "main" } };
     if (name === "search") {
-      const typed = value != null && String(value).trim() ? String(value) : (state.inputs && state.inputs.q);
-      const q = String(typed == null ? "" : typed).trim().slice(0, 200);
-      if (!q) return { state: Object.assign({}, state, { searchQuery: "", searchResults: null }) };
+      const raw = value != null && String(value).trim()
+        ? String(value)
+        : (state.searchTyped || (state.inputs && state.inputs.q) || "");
+      const q = String(raw).trim().slice(0, 200);
+      if (!q) return { state: { searchQuery: "", searchResults: null } };
       try {
         const found = await search({ q: q, type: "any", within: state.searchWithin || undefined });
         const items = Array.isArray(found) ? found : (found && Array.isArray(found.items) ? found.items : []);
-        return { state: Object.assign({}, state, { searchQuery: q, searchResults: items }) };
+        return { state: { searchQuery: q, searchTyped: q, searchResults: items } };
       } catch (e) {
         return { toast: { text: "No se pudo buscar. Intenta de nuevo.", role: "error" } };
       }
@@ -823,7 +1105,7 @@ export async function screenEvent(ev) {
     return {};
   } catch (e) {
     return {
-      state: Object.assign({}, state, { ready: true, error: true }),
+      state: { ready: true, error: true },
       toast: { text: "No se pudo cargar el contenido", role: "error" }
     };
   }
