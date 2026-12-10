@@ -72,9 +72,20 @@ export async function home() {
   return api("/kino/home", undefined);
 }
 
+// `scopedSearch`: filtro para buscar dentro de una página "Ver más" (`query.within`).
+// `undefined` = no sabemos buscar en esa página; Kino filtra los títulos que ya cargó.
+function withinPredicate(within) {
+  if (within === "movies-new") return (it) => it && it.kind === "movie";
+  if (within === "series-new") return (it) => it && it.kind === "series";
+  if (CATEGORY_TABS.some((c) => c.value === within)) {
+    return (it) => it && Array.isArray(it.genres) && it.genres.indexOf(within) !== -1;
+  }
+  return undefined;
+}
+
 export async function search(query) {
   // Kino `search(query)` -> Item[] ; reenviamos; `q` vacío -> [] (lo decide servidor/Kino).
-  return api("/kino/search", {
+  const answer = await api("/kino/search", {
     q: query && query.q ? query.q : "",
     type: (query && query.type) || "any",
     season: (query && query.season) || 0,
@@ -85,6 +96,19 @@ export async function search(query) {
     altTitles: (query && query.altTitles) || [],
     cursor: (query && query.cursor) || null
   });
+
+  const within = query && typeof query.within === "string" ? query.within : "";
+  if (!within) return answer; // búsqueda global
+
+  // Dentro de "Ver más": el catálogo de la página no siempre trae el título buscado,
+  // así que se busca en todo el servidor y se deja solo lo que pertenece a esa página.
+  const predicate = withinPredicate(within);
+  if (!predicate) return null;
+
+  const items = Array.isArray(answer)
+    ? answer
+    : (answer && Array.isArray(answer.items) ? answer.items : []);
+  return items.filter(predicate);
 }
 
 export async function browse(ref, cursor) {

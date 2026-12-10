@@ -1,7 +1,7 @@
 {
   "id": "moviep-yxhel",
   "name": "Movie+",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "apiVersion": 28,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -17,6 +17,7 @@
   },
   "capabilities": [
     "search",
+    "scopedSearch",
     "home",
     "browse",
     "episodes",
