@@ -1,7 +1,7 @@
 {
   "id": "moviep-yxhel",
   "name": "Movie+",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "apiVersion": 28,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -26,7 +26,17 @@
     "screen",
     "externalResolve"
   ],
-  "settings": [],
+  "settings": [
+    {
+      "key": "open_with",
+      "label": "Abrir con (app puente)",
+      "labelEn": "Open with (bridge app)",
+      "type": "toggle",
+      "default": false,
+      "hint": "Muestra Abrir con… en películas y capítulos. Necesita la app puente.",
+      "hintEn": "Shows Open with… on movies and episodes. Requires the bridge app."
+    }
+  ],
   "categories": [
     "movies",
     "series"

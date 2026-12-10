@@ -19,6 +19,20 @@ const OPEN_WITH_PREFIX = "open-with-player:";
 const OPEN_WITH_URL_PREFIX = "open-with-url-player:";
 const OPEN_WITH_PROTOCOL = "open-with";
 const OPEN_WITH_RESOLVER = "com.yxhelzvl.kinoopenwithbridge";
+const OPEN_WITH_SETTING = "open_with";
+// Cuando tengamos el APK: URL directa (GitHub release o archive.org). Vacía = el botón avisa que aún no hay enlace.
+// Al ponerla, agregarla también en kino-plugin.json → externalResolver.apk (con su sha256) para que Kino ofrezca instalarla.
+const OPEN_WITH_APK_URL = "";
+
+// `Abrir con` viene desactivado de fábrica: los ajustes los guarda Kino (`kino.config`).
+function openWithEnabled() {
+  try {
+    if (typeof kino !== "undefined" && kino.config && typeof kino.config.get === "function") {
+      return kino.config.get(OPEN_WITH_SETTING) === true;
+    }
+  } catch (_) {}
+  return false;
+}
 
 // ---------- error mapping (kino.error; sin exponer internals) ----------
 
@@ -243,6 +257,7 @@ function mainAppBar(currentCategory) {
     leading: { type: "IconButton", icon: "arrow_back", labelText: "Atrás", onPressed: { go: { close: true } } },
     actions: [
       { type: "IconButton", key: "act-search", icon: "search", labelText: "Buscar", onPressed: "open_search" },
+      { type: "IconButton", key: "act-settings", icon: "settings", labelText: "Ajustes", labelTextEn: "Settings", onPressed: "open_settings" },
       { type: "IconButton", key: "act-refresh", icon: "refresh", labelText: "Actualizar", onPressed: "reload" }
     ],
     // Categorías T_1..T_7 SIEMPRE arriba, fijas al hacer scroll. (Sin Inicio/Películas/Series.)
@@ -317,6 +332,12 @@ function heroPage(it) {
   const bitsEn = [it.kind === "series" ? "Series" : "Movie"];
   if (it.year) { bits.push(String(it.year)); bitsEn.push(String(it.year)); }
   const height = { compact: 200, expanded: 240 };
+  const actions = [
+    { type: "ElevatedButton", key: "hero-play-" + it.id, icon: "play", borderRadius: "full", labelText: "Ver ahora", labelTextEn: "Watch now", onPressed: { go: { play: target } } }
+  ];
+  if (it.kind === "series") actions.push(episodesButton(it, "hero-episodes-" + it.id));
+  else if (openWithEnabled()) actions.push(openWithButton(it, "hero-open-with-" + it.id));
+  actions.push({ type: "IconButton", key: "hero-info-" + it.id, icon: "info", labelText: "Detalles", labelTextEn: "Details", onPressed: { go: { title: target } } });
   return {
     type: "Card",
     key: "hero-" + it.id,
@@ -357,11 +378,7 @@ function heroPage(it) {
                   type: "Row",
                   gap: 8,
                   crossAxisAlignment: "center",
-                  children: [
-                    { type: "ElevatedButton", key: "hero-play-" + it.id, icon: "play", borderRadius: "full", labelText: "Ver ahora", labelTextEn: "Watch now", onPressed: { go: { play: target } } },
-                    it.kind === "series" ? episodesButton(it, "hero-episodes-" + it.id) : openWithButton(it, "hero-open-with-" + it.id),
-                    { type: "IconButton", key: "hero-info-" + it.id, icon: "info", labelText: "Detalles", labelTextEn: "Details", onPressed: { go: { title: target } } }
-                  ]
+                  children: actions
                 }
               ]
             }
@@ -440,7 +457,7 @@ function openWithButton(it, key) {
     icon: "open_in_new",
     labelText: "Abrir con…",
     labelTextEn: "Open with…",
-    hidden: !it || it.kind === "series",
+    hidden: !it || it.kind === "series" || !openWithEnabled(),
     onPressed: { event: "open_with_choose_quality", arg: JSON.stringify(openWithRequest(it)) }
   };
 }
@@ -459,7 +476,7 @@ function episodesButton(it, key) {
 function titleCardWithOpenWith(it, key, size) {
   const children = [{ type: "titleCard", key: key + "-card", item: it, size: size || "medium" }];
   if (it && it.kind === "series") children.push(episodesButton(it, key + "-episodes"));
-  else if (it) children.push(openWithButton(it, key + "-open-with"));
+  else if (it && openWithEnabled()) children.push(openWithButton(it, key + "-open-with"));
   return { type: "Column", key: key + "-with-open", children: children };
 }
 
@@ -533,6 +550,7 @@ function backAppBar(title, searchEvent, searchArg) {
   if (searchEvent) {
     actions.push({ type: "IconButton", key: "route-search", icon: "search", labelText: "Buscar", labelTextEn: "Search", onPressed: { event: searchEvent, arg: searchArg } });
   }
+  actions.push({ type: "IconButton", key: "route-settings", icon: "settings", labelText: "Ajustes", labelTextEn: "Settings", onPressed: "open_settings" });
   return {
     type: "AppBar",
     title: title,
@@ -622,36 +640,41 @@ function episodesBody(s) {
       flex: 1,
       gap: 8,
       padding: 8,
-      items: visible.map((e) => ({
-        type: "Card",
-        key: "ep-" + e.s + "-" + e.n,
-        children: [{
-          type: "Row",
-          gap: 8,
-          padding: 8,
-          crossAxisAlignment: "center",
-          children: [
-            { type: "Text", text: episodeText(e), textEn: episodeText(e), style: "p", flex: 1, maxLines: 2 },
-            {
-              type: "IconButton",
-              key: "ep-open-" + e.s + "-" + e.n,
-              icon: "open_in_new",
-              labelText: "Abrir con…",
-              labelTextEn: "Open with…",
-              onPressed: {
-                event: "open_with_choose_quality",
-                arg: JSON.stringify({
-                  ref: e.ref,
-                  kind: "episode",
-                  id: episodeMenuId(s, e),
-                  title: (title + " " + episodeText(e)).slice(0, 200),
-                  adult: false
-                })
-              }
+      items: visible.map((e) => {
+        const row = [
+          { type: "Text", text: episodeText(e), textEn: episodeText(e), style: "p", flex: 1, maxLines: 2 }
+        ];
+        if (openWithEnabled()) {
+          row.push({
+            type: "IconButton",
+            key: "ep-open-" + e.s + "-" + e.n,
+            icon: "open_in_new",
+            labelText: "Abrir con…",
+            labelTextEn: "Open with…",
+            onPressed: {
+              event: "open_with_choose_quality",
+              arg: JSON.stringify({
+                ref: e.ref,
+                kind: "episode",
+                id: episodeMenuId(s, e),
+                title: (title + " " + episodeText(e)).slice(0, 200),
+                adult: false
+              })
             }
-          ]
-        }]
-      }))
+          });
+        }
+        return {
+          type: "Card",
+          key: "ep-" + e.s + "-" + e.n,
+          children: [{
+            type: "Row",
+            gap: 8,
+            padding: 8,
+            crossAxisAlignment: "center",
+            children: row
+          }]
+        };
+      })
     });
     if (items.length > shown) {
       kids.push({ type: "TextButton", key: "episodes-more", icon: "expand_more", labelText: "Mostrar más capítulos", labelTextEn: "Show more episodes", onPressed: "episodes_more" });
@@ -716,6 +739,53 @@ function searchBody(s) {
   };
 }
 
+function settingsBody() {
+  const enabled = openWithEnabled();
+  const intro = enabled
+    ? "Abrir con está activado. Los botones Abrir con… aparecerán en películas y en cada capítulo."
+    : "Abrir con está desactivado. Los botones Abrir con… no aparecen en películas ni en capítulos.";
+  const children = [
+    {
+      type: "Card",
+      key: "settings-info",
+      children: [{
+        type: "Column",
+        padding: 12,
+        gap: 8,
+        crossAxisAlignment: "start",
+        children: [
+          { type: "Text", text: "Abrir con…", textEn: "Open with…", style: "h4" },
+          { type: "Text", text: intro, textEn: intro, style: "p" },
+          {
+            type: "Text",
+            text: "Necesita la app puente instalada. El plugin no puede comprobar si está instalada; si no la tienes, descárgala antes de usarlo.",
+            textEn: "It needs the bridge app installed. The plugin cannot check whether it is installed; if you do not have it, download it before using it.",
+            style: "caption",
+            color: "muted"
+          }
+        ]
+      }]
+    },
+    { type: "settings", keys: ["open_with"], autoSave: true, onSaved: "settings_saved" },
+    {
+      type: "ElevatedButton",
+      key: "settings-download",
+      icon: "download",
+      labelText: "Descargar app puente",
+      labelTextEn: "Download bridge app",
+      onPressed: "download_bridge"
+    },
+    {
+      type: "Text",
+      text: "La app puente recibe la URL real del video y abre el selector de reproductores de Android.",
+      textEn: "The bridge app receives the real video URL and opens Android's player chooser.",
+      style: "caption",
+      color: "muted"
+    }
+  ];
+  return { type: "ListView", key: "settings-list", flex: 1, gap: 12, padding: 12, items: children };
+}
+
 export async function screen(ctx) {
   const s = (ctx && ctx.state) || {};
   const route = (ctx && ctx.route) || {};
@@ -724,6 +794,7 @@ export async function screen(ctx) {
   const view = s.view || (routeName !== "main" ? routeName : "main");
 
   if (view === "search") return { type: "Scaffold", appBar: searchAppBar(), body: searchBody(s) };
+  if (view === "settings") return { type: "Scaffold", appBar: backAppBar("Ajustes"), body: settingsBody() };
   if (view === "episodes") {
     return { type: "Scaffold", appBar: backAppBar("Capítulos"), body: episodesBody(s) };
   }
@@ -950,7 +1021,12 @@ export async function screenEvent(ev) {
   const value = ev && (ev.value != null ? ev.value : ev.arg);
   const state = (ev && ev.state) || {};
   try {
-    if (name === "open_with_choose_quality") return await openWithQualityMenu(value != null ? value : ev.arg);
+    if (name === "open_with_choose_quality") {
+      if (!openWithEnabled()) {
+        return { toast: { text: "Abrir con está desactivado. Actívalo en Ajustes.", role: "info" } };
+      }
+      return await openWithQualityMenu(value != null ? value : ev.arg);
+    }
     if (name === "open") {
       const route = ev && ev.route;
       if (route && route.name === "more") {
@@ -1050,7 +1126,35 @@ export async function screenEvent(ev) {
       return { state: { episodesShown: shown + EPISODES_PAGE } };
     }
     if (name === "back") return { route: { pop: true } };
+    if (name === "open_settings") return { state: { view: "settings", settingsBack: state.view === "more" || state.view === "search" || state.view === "episodes" ? state.view : "main" } };
+    if (name === "settings_saved") {
+      if (!openWithEnabled()) {
+        return { toast: { text: "Abrir con desactivado. Los botones ya no aparecen.", role: "info" } };
+      }
+      const buttons = [];
+      if (OPEN_WITH_APK_URL) buttons.push({ label: "Descargar app puente", labelEn: "Download bridge app", event: "download_bridge", variant: "primary" });
+      buttons.push({ label: "Entendido", labelEn: "Got it", variant: "text" });
+      return {
+        dialog: {
+          title: "Abrir con activado",
+          titleEn: "Open with enabled",
+          body: "Recuerda que Abrir con necesita la app puente instalada. El plugin no puede comprobar si está instalada; si no la tienes, instálala antes de usarlo.",
+          bodyEn: "Remember that Open with needs the bridge app installed. The plugin cannot check whether it is installed; if you do not have it, install it before using it.",
+          buttons: buttons
+        }
+      };
+    }
+    if (name === "download_bridge") {
+      if (!OPEN_WITH_APK_URL) {
+        return { toast: { text: "Aún no hay enlace de descarga del APK. Lo agregaremos pronto.", role: "info" } };
+      }
+      return { go: { url: { href: OPEN_WITH_APK_URL, title: "Descargar app puente" } } };
+    }
     if (name === "go_back") {
+      if (state.view === "settings") {
+        const back = state.settingsBack === "more" || state.settingsBack === "search" || state.settingsBack === "episodes" ? state.settingsBack : "main";
+        return { state: { view: back } };
+      }
       const back = state.backView === "more" || state.backView === "search" ? state.backView : "main";
       if (back === "main" && !Array.isArray(state.rows)) {
         try {
