@@ -67,9 +67,20 @@ async function api(path, body) {
 
 // ---------- capabilities (una `export async function` por capability) ----------
 
+// Filas de Kino (Inicio propio y sección): "Ver más" abre nuestra pantalla, con `Abrir con…` en cada tarjeta.
+function withRowOpen(rows) {
+  if (!Array.isArray(rows)) return rows;
+  return rows.map((r) => {
+    if (!r || typeof r !== "object" || !r.ref) return r;
+    return Object.assign({}, r, {
+      open: { screen: { route: "more", args: { ref: r.ref, title: r.title || "Ver más" } } }
+    });
+  });
+}
+
 export async function home() {
   // Kino `home()` -> Row[] ; nuestro servidor /kino/home ya devuelve shapes Kino.
-  return api("/kino/home", undefined);
+  return withRowOpen(await api("/kino/home", undefined));
 }
 
 // `scopedSearch`: filtro para buscar dentro de una página "Ver más" (`query.within`).
@@ -187,7 +198,7 @@ export async function section(arg) {
     ],
     tab: tab,
     hero: hero,
-    rows: rowsOut
+    rows: withRowOpen(rowsOut)
   };
 }
 
@@ -383,7 +394,7 @@ function sectionBand(r, i, subtitle) {
     { type: "Column", flex: 1, crossAxisAlignment: "start", children: head }
   ];
   if (r && r.ref) {
-    children.push({ type: "TextButton", key: "more-" + key, icon: "arrow_forward", labelText: "Ver más", labelTextEn: "See more", onPressed: { go: { browse: { ref: r.ref, title: title } } } });
+    children.push({ type: "TextButton", key: "more-" + key, icon: "arrow_forward", labelText: "Ver más", labelTextEn: "See more", onPressed: { event: "open_more", arg: JSON.stringify({ ref: r.ref, title: title }) } });
   }
   return {
     type: "Stack",
@@ -502,9 +513,97 @@ function statusBody(kind) {
   };
 }
 
+// Rutas propias de la pantalla: "Ver más" y resultados de búsqueda, con `Abrir con…` en cada tarjeta.
+function backAppBar(title, searchEvent, searchArg) {
+  const actions = [];
+  if (searchEvent) {
+    actions.push({ type: "IconButton", key: "route-search", icon: "search", labelText: "Buscar", labelTextEn: "Search", onPressed: { event: searchEvent, arg: searchArg } });
+  }
+  return {
+    type: "AppBar",
+    title: title,
+    mergeWithKinoBar: true,
+    dense: true,
+    leading: { type: "IconButton", icon: "arrow_back", labelText: "Atrás", labelTextEn: "Back", onPressed: "back" },
+    actions: actions
+  };
+}
+
+function cardGrid(key, items) {
+  return {
+    type: "ListView",
+    key: key,
+    flex: 1,
+    columns: { compact: 3, medium: 4, expanded: 6 },
+    gap: 8,
+    padding: 8,
+    items: items.map((it, i) => titleCardWithOpenWith(it, key + "-" + i + "-" + it.id, "small"))
+  };
+}
+
+function titlesLine(n) {
+  return n === 1 ? "1 título" : n + " títulos";
+}
+
+function moreBody(s) {
+  if (!Array.isArray(s.moreItems)) return statusBody("loading");
+  const items = s.moreItems;
+  const title = String(s.moreTitle || "Ver más");
+  const kids = [
+    {
+      type: "Column",
+      padding: { x: 12, y: 8 },
+      children: [
+        { type: "Text", text: title, textEn: title, style: "h4", maxLines: 2 },
+        { type: "Text", text: titlesLine(items.length), textEn: titlesLine(items.length), style: "caption", color: "muted", maxLines: 1 }
+      ]
+    }
+  ];
+  if (items.length) {
+    kids.push(cardGrid("more-list", items));
+  } else {
+    kids.push({ type: "emptyState", icon: "movie", title: "Sin títulos", titleEn: "No titles", text: "Esta lista no tiene contenido.", textEn: "This list has nothing." });
+  }
+  if (s.moreNext) {
+    kids.push({ type: "ElevatedButton", key: "more-load", icon: "expand_more", borderRadius: "full", labelText: "Cargar más", labelTextEn: "Load more", onPressed: "more_load" });
+  }
+  return { type: "Column", flex: 1, children: kids };
+}
+
+function searchBody(s) {
+  const items = Array.isArray(s.searchResults) ? s.searchResults : null;
+  if (!items) {
+    return { type: "emptyState", icon: "search", title: "Buscar en Movp", titleEn: "Search Movp", text: "Escribe un título y pulsa buscar.", textEn: "Type a title and press search." };
+  }
+  if (!items.length) {
+    const q = String(s.searchQuery || "");
+    return { type: "emptyState", icon: "search", title: "Sin resultados", titleEn: "No results", text: "No se encontró nada para “" + q + "”.", textEn: "Nothing found for “" + q + "”." };
+  }
+  return {
+    type: "Column",
+    flex: 1,
+    children: [
+      {
+        type: "Column",
+        padding: { x: 12, y: 8 },
+        children: [{ type: "Text", text: (items.length === 1 ? "1 resultado" : items.length + " resultados") + " para “" + String(s.searchQuery || "") + "”", style: "caption", color: "muted", maxLines: 2 }]
+      },
+      cardGrid("search-list", items)
+    ]
+  };
+}
+
 export async function screen(ctx) {
   const s = (ctx && ctx.state) || {};
-  const appBar = s.searching ? searchAppBar() : mainAppBar(s.category || null);
+  const route = (ctx && ctx.route) || {};
+  const routeName = route.name || "main";
+
+  if (routeName === "search") return { type: "Scaffold", appBar: searchAppBar(), body: searchBody(s) };
+  if (routeName === "more") {
+    return { type: "Scaffold", appBar: backAppBar("Ver más", "open_search_within", String(s.moreRef || "")), body: moreBody(s) };
+  }
+
+  const appBar = mainAppBar(s.category || null);
   const shell = (body) => ({ type: "Scaffold", appBar: appBar, body: body });
 
   if (s.error) return shell(statusBody("error"));
@@ -624,26 +723,102 @@ async function openWithQualityMenu(rawArg) {
   };
 }
 
+async function moreState(ref, title, state) {
+  const page = await api("/kino/browse", { ref: ref, cursor: null });
+  const items = page && Array.isArray(page.items) ? page.items : [];
+  return Object.assign({}, state, {
+    moreRef: ref,
+    moreTitle: title,
+    moreItems: items,
+    moreNext: page && page.next ? page.next : null
+  });
+}
+
+function parseEventArg(raw) {
+  try {
+    return typeof raw === "string" ? (JSON.parse(raw) || {}) : (raw || {});
+  } catch (_) {
+    return {};
+  }
+}
+
 export async function screenEvent(ev) {
   const name = ev && (ev.name != null ? ev.name : ev.event);
   const value = ev && (ev.value != null ? ev.value : ev.arg);
   const state = (ev && ev.state) || {};
   try {
     if (name === "open_with_choose_quality") return await openWithQualityMenu(value != null ? value : ev.arg);
-    if (name === "open") return { state: await loadTab("inicio") };
+    if (name === "open") {
+      const route = ev && ev.route;
+      if (route && route.name === "more") {
+        const args = route.args || {};
+        const ref = String(args.ref || state.moreRef || "");
+        const title = String(args.title || state.moreTitle || "Ver más");
+        if (!ref) return {};
+        if (state.moreRef === ref && Array.isArray(state.moreItems) && state.moreItems.length) return {};
+        try {
+          return { state: await moreState(ref, title, state) };
+        } catch (e) {
+          return { toast: { text: "No se pudo abrir esta lista.", role: "error" } };
+        }
+      }
+      if (route && route.name === "search") return {};
+      return { state: await loadTab("inicio") };
+    }
     if (name === "reload") return { state: await loadTab(state.tab || "inicio") };
     if (name === "category") {
       const ref = CATEGORY_TABS.some((c) => c.value === value) ? value : null;
       if (!ref) return {};
       return { state: await loadCategory(ref) };
     }
-    if (name === "open_search") return { state: Object.assign({}, state, { searching: true }) };
-    if (name === "close_search") return { state: Object.assign({}, state, { searching: false }) };
+    if (name === "open_more") {
+      const arg = parseEventArg(value);
+      const ref = String(arg.ref || "");
+      const title = String(arg.title || "Ver más");
+      if (!ref) return { toast: { text: "No se pudo abrir esta lista.", role: "error" } };
+      try {
+        return { state: await moreState(ref, title, state), route: { push: "more", params: { ref: ref } } };
+      } catch (e) {
+        return { toast: { text: "No se pudo abrir esta lista.", role: "error" } };
+      }
+    }
+    if (name === "more_load") {
+      const ref = String(state.moreRef || "");
+      const cursor = state.moreNext || null;
+      if (!ref || !cursor) return {};
+      try {
+        const page = await api("/kino/browse", { ref: ref, cursor: cursor });
+        const extra = page && Array.isArray(page.items) ? page.items : [];
+        return {
+          state: Object.assign({}, state, {
+            moreItems: (Array.isArray(state.moreItems) ? state.moreItems : []).concat(extra),
+            moreNext: page && page.next ? page.next : null
+          })
+        };
+      } catch (e) {
+        return { toast: { text: "No se pudo cargar más.", role: "error" } };
+      }
+    }
+    if (name === "back") return { route: { pop: true } };
+    if (name === "open_search") {
+      return { state: Object.assign({}, state, { searchWithin: null, searchQuery: "", searchResults: null }), route: { push: "search" } };
+    }
+    if (name === "open_search_within") {
+      const within = String(value || state.moreRef || "");
+      return { state: Object.assign({}, state, { searchWithin: within || null, searchQuery: "", searchResults: null }), route: { push: "search" } };
+    }
+    if (name === "close_search") return { route: { pop: true } };
     if (name === "search") {
       const typed = value != null && String(value).trim() ? String(value) : (state.inputs && state.inputs.q);
       const q = String(typed == null ? "" : typed).trim().slice(0, 200);
-      if (!q) return { state: Object.assign({}, state, { searching: false }) };
-      return { go: { search: { q: q } }, state: Object.assign({}, state, { searching: false }) };
+      if (!q) return { state: Object.assign({}, state, { searchQuery: "", searchResults: null }) };
+      try {
+        const found = await search({ q: q, type: "any", within: state.searchWithin || undefined });
+        const items = Array.isArray(found) ? found : (found && Array.isArray(found.items) ? found.items : []);
+        return { state: Object.assign({}, state, { searchQuery: q, searchResults: items }) };
+      } catch (e) {
+        return { toast: { text: "No se pudo buscar. Intenta de nuevo.", role: "error" } };
+      }
     }
     return {};
   } catch (e) {
