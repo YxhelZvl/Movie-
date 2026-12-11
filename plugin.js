@@ -20,9 +20,10 @@ const OPEN_WITH_URL_PREFIX = "open-with-url-player:";
 const OPEN_WITH_PROTOCOL = "open-with";
 const OPEN_WITH_RESOLVER = "com.yxhelzvl.kinoopenwithbridge";
 const OPEN_WITH_SETTING = "open_with";
-// Cuando tengamos el APK: URL directa (GitHub release o archive.org). Vacía = el botón avisa que aún no hay enlace.
-// Al ponerla, agregarla también en kino-plugin.json → externalResolver.apk (con su sha256) para que Kino ofrezca instalarla.
-const OPEN_WITH_APK_URL = "";
+// APK publicado (firmado con clave debug). Va también en kino-plugin.json → externalResolver.apk con su sha256.
+const OPEN_WITH_APK_URL = "https://github.com/YxhelZvl/Movie-/releases/download/1.0/Abrir-Con.apk";
+// Qué hace la app y código fuente para auditarla.
+const OPEN_WITH_AUDIT_URL = "https://github.com/YxhelZvl/Movie-/blob/main/apk/README.md";
 
 // `Abrir con` viene desactivado de fábrica: los ajustes los guarda Kino (`kino.config`).
 function openWithEnabled() {
@@ -798,10 +799,18 @@ function settingsBody() {
     },
     {
       type: "Text",
-      text: "La app puente recibe la URL real del video y abre el selector de reproductores de Android.",
-      textEn: "The bridge app receives the real video URL and opens Android's player chooser.",
+      text: "La app puente recibe la URL real del video y abre el selector de reproductores de Android. No reproduce ni descarga el video, no pide permisos y no envía datos a ningún servidor.",
+      textEn: "The bridge app receives the real video URL and opens Android's player chooser. It does not play or download the video, asks for no permissions and sends no data to any server.",
       style: "caption",
       color: "muted"
+    },
+    {
+      type: "TextButton",
+      key: "settings-audit",
+      icon: "info",
+      labelText: "Qué hace y cómo auditarla",
+      labelTextEn: "What it does and how to audit it",
+      onPressed: "audit_bridge"
     }
   ];
   return { type: "ListView", key: "settings-list", flex: 1, gap: 12, padding: 12, items: children };
@@ -1172,8 +1181,8 @@ export async function screenEvent(ev) {
         dialog: {
           title: "Abrir con activado",
           titleEn: "Open with enabled",
-          body: "Recuerda que Abrir con necesita la app puente instalada. El plugin no puede comprobar si está instalada; si no la tienes, instálala antes de usarlo.",
-          bodyEn: "Remember that Open with needs the bridge app installed. The plugin cannot check whether it is installed; if you do not have it, install it before using it.",
+          body: "Recuerda que Abrir con necesita la app puente instalada. El plugin no puede comprobar si está instalada; si no la tienes, instálala antes de usarlo. En Ajustes puedes ver qué hace y auditar su código.",
+          bodyEn: "Remember that Open with needs the bridge app installed. The plugin cannot check whether it is installed; if you do not have it, install it before using it. In Settings you can see what it does and audit its source.",
           buttons: buttons
         }
       };
@@ -1183,6 +1192,9 @@ export async function screenEvent(ev) {
         return { toast: { text: "Aún no hay enlace de descarga del APK. Lo agregaremos pronto.", role: "info" } };
       }
       return { go: { url: { href: OPEN_WITH_APK_URL, title: "Descargar app puente" } } };
+    }
+    if (name === "audit_bridge") {
+      return { go: { url: { href: OPEN_WITH_AUDIT_URL, title: "Qué hace y cómo auditar la app puente" } } };
     }
     if (name === "go_back") {
       if (state.view === "quality") {

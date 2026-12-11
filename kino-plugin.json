@@ -1,7 +1,7 @@
 {
   "id": "moviep-yxhel",
   "name": "Movie+",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "apiVersion": 28,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -13,7 +13,12 @@
   ],
   "streamHosts": "any",
   "externalResolver": {
-    "package": "com.yxhelzvl.kinoopenwithbridge"
+    "package": "com.yxhelzvl.kinoopenwithbridge",
+    "apk": {
+      "url": "https://github.com/YxhelZvl/Movie-/releases/download/1.0/Abrir-Con.apk",
+      "sha256": "d4493fafbf48f46858bf18c4824c2ad510d5cb9028a7613200681296a0d82d5c",
+      "label": "Abrir con"
+    }
   },
   "capabilities": [
     "search",
