@@ -900,43 +900,6 @@ function openWithMenuLabel(label, fallback) {
   return text.slice(0, 60) || String(fallback || "Calidad").slice(0, 60);
 }
 
-function qualityLabelKey(label) {
-  return String(label || "").trim().toLowerCase();
-}
-
-function formatVideoSize(bytes) {
-  const n = Number(bytes);
-  if (!Number.isFinite(n) || n <= 0) return "";
-  const gb = n / (1024 * 1024 * 1024);
-  if (gb >= 1) return (gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)) + " GB";
-  const mb = n / (1024 * 1024);
-  if (mb >= 1) return Math.round(mb) + " MB";
-  return "";
-}
-
-// El tamaño solo se consulta para calidades con el mismo nombre (varios "1080p").
-// Si el servidor solo da otra `ref`, se resuelve primero para obtener la URL real.
-async function qualitySourceSize(source) {
-  let url = source && source.url ? source.url : "";
-  if (!url && source && source.ref) {
-    try {
-      const s = await api("/kino/resolve", { ref: source.ref, options: null });
-      if (s && typeof s.url === "string" && s.url && !s.drm && !s.signing && !s.external && !s.embed && !s.clockLive) url = s.url;
-    } catch (_) {}
-  }
-  if (!url) return "";
-  try {
-    const res = await kino.fetch(url, { method: "HEAD", timeoutMs: 6000 });
-    const headers = (res && res.headers) || {};
-    let raw = "";
-    if (headers && typeof headers.get === "function") raw = headers.get("content-length") || "";
-    else raw = headers["content-length"] || headers["Content-Length"] || "";
-    return formatVideoSize(Number(raw));
-  } catch (_) {
-    return "";
-  }
-}
-
 async function openWithQualityMenu(rawArg, backView) {
   let req = {};
   try {
@@ -955,18 +918,15 @@ async function openWithQualityMenu(rawArg, backView) {
   }
 
   const items = [];
-  const sources = [];
-  const addQuality = (label, labelEn, go, source) => {
+  const addQuality = (label, labelEn, go) => {
     items.push({ label: label, labelEn: labelEn, go: go });
-    sources.push(source || {});
   };
 
   if (typeof stream.url === "string" && stream.url) {
     addQuality(
       openWithMenuLabel(stream.label, req.title || "Calidad original"),
       openWithMenuLabel(stream.label, req.title || "Original quality"),
-      openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + stream.url).go,
-      { url: stream.url }
+      openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + stream.url).go
     );
   }
 
@@ -980,15 +940,13 @@ async function openWithQualityMenu(rawArg, backView) {
       addQuality(
         openWithMenuLabel(alt.label, fallback),
         openWithMenuLabel(alt.label, fallback),
-        openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + alt.url).go,
-        { url: alt.url }
+        openWithPlayTarget(req, OPEN_WITH_URL_PREFIX + alt.url).go
       );
     } else if (typeof alt.ref === "string" && alt.ref) {
       addQuality(
         openWithMenuLabel(alt.label, fallback),
         openWithMenuLabel(alt.label, fallback),
-        openWithPlayTarget(req, OPEN_WITH_PREFIX + alt.ref).go,
-        { ref: alt.ref }
+        openWithPlayTarget(req, OPEN_WITH_PREFIX + alt.ref).go
       );
     } else if (alt.external) {
       // `Abrir con` sólo reenvía URLs públicas; no encadena otro resolver.
@@ -997,27 +955,6 @@ async function openWithQualityMenu(rawArg, backView) {
   }
 
   if (!items.length) return { toast: { text: "No se encontraron calidades para abrir.", role: "error" } };
-
-  // Varias calidades pueden llamarse igual ("1080p"). Para distinguirlas se agrega el
-  // tamaño cuando se puede leer; si no, un número de opción. No se inventan etiquetas.
-  const groupKeys = items.map((it) => qualityLabelKey(it.label));
-  const groupCounts = new Map();
-  for (const key of groupKeys) groupCounts.set(key, (groupCounts.get(key) || 0) + 1);
-  const sizes = new Array(items.length).fill("");
-  await Promise.all(items.map(async (it, i) => {
-    if ((groupCounts.get(groupKeys[i]) || 0) > 1) sizes[i] = await qualitySourceSize(sources[i]);
-  }));
-  const seen = new Map();
-  for (let i = 0; i < items.length; i++) {
-    if ((groupCounts.get(groupKeys[i]) || 0) <= 1) continue;
-    const n = (seen.get(groupKeys[i]) || 0) + 1;
-    seen.set(groupKeys[i], n);
-    const suffix = sizes[i] || String(n);
-    const baseEs = String(items[i].label || "Calidad").trim();
-    const baseEn = String(items[i].labelEn || baseEs).trim();
-    items[i].label = (baseEs + " · " + suffix).slice(0, 80);
-    items[i].labelEn = (baseEn + " · " + suffix).slice(0, 80);
-  }
 
   return {
     state: {
